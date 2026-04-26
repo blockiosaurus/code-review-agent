@@ -146,6 +146,12 @@ const envSchema = z.object({
   ASSISTANT_NAME: z.string().default('Agent'),
   JUPITER_API_KEY: optional(z.string().min(1)),
   AGENT_FEE_SOL: z.coerce.number().min(0).max(1).default(0.001),
+  /** SOL price charged to the user for one Solana code review. */
+  REVIEW_FEE_SOL: z.coerce.number().min(0).max(100).default(0.05),
+  /** Max total source bytes the agent will pull per review (sum across files). */
+  REVIEW_MAX_SOURCE_BYTES: z.coerce.number().int().min(1024).max(2_000_000).default(1_000_000),
+  /** Max age (seconds) of a payment signature still considered fresh for redemption. */
+  REVIEW_PAYMENT_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(1800),
   TOKEN_OVERRIDE: optional(base58Address('TOKEN_OVERRIDE')),
   BOOTSTRAP_WALLET: optional(base58Address('BOOTSTRAP_WALLET')),
   AGENT_ASSET_ADDRESS: optional(base58Address('AGENT_ASSET_ADDRESS')),

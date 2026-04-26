@@ -7,7 +7,7 @@ export function createPublicAgent() {
   const config = getConfig();
 
   return new Agent({
-    id: 'metaplex-agent-public',
+    id: 'solana-code-review-agent-public',
     name: config.ASSISTANT_NAME,
     instructions: buildSystemPrompt('public'),
     model: config.LLM_MODEL,

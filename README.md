@@ -1,4 +1,66 @@
-# Metaplex Agent Template
+# Solana Code Review Agent
+
+An AI agent that audits Solana programs (Anchor / native / SPL) for **security, correctness, UX, code quality, performance, and best-practice** issues — and charges the user **a fixed fee in SOL per review**.
+
+Built on top of the Metaplex Agent Template (Mastra + Umi + PlexChat). The original Solana-agent plumbing (registration, delegation, transaction signing) is reused; the trading / token-launch tools are dropped, and a payment-gated review flow is added in their place.
+
+## What it does
+
+1. **Quote** — `quote-code-review` tells the user the fee and the treasury address (the agent's PDA).
+2. **Fetch source** — `fetch-program-source` pulls the program from public GitHub URLs (allow-listed hosts, per-file & total byte caps, https-only — narrow SSRF surface).
+3. **Charge** — `collect-review-fee` builds a SOL transfer from the connected wallet to the treasury and pops the wallet's signature prompt. Returns the on-chain signature.
+4. **Verify** — `submit-code-review` re-fetches the payment via `getTransaction`, checks: payer matches the connected wallet, treasury received ≥ `REVIEW_FEE_SOL`, the tx confirmed without error, age < `REVIEW_PAYMENT_TTL_SECONDS`, and the signature has not been redeemed before. Then it atomically marks the signature consumed (one report per payment) and returns a structured report.
+5. **Deliver** — the report covers all six categories with `critical | high | medium | low | info` severities, file/line anchors, and concrete recommendations.
+
+There is also a `verify-review-payment` tool for payment-debug flows that does the same checks **without** consuming the signature.
+
+## Tools at a glance
+
+| Tool | Auth | Purpose |
+|---|---|---|
+| `quote-code-review` | public | Returns the fee in SOL and the treasury PDA. |
+| `fetch-program-source` | public | Fetches GitHub source files (free; capped at `REVIEW_MAX_SOURCE_BYTES`). |
+| `collect-review-fee` | public | Charges the connected wallet `REVIEW_FEE_SOL` to the treasury. Requires explicit `confirmPayment: true`. |
+| `verify-review-payment` | public | On-chain payment sanity check; non-consuming. |
+| `submit-code-review` | public | Re-verifies and **consumes** the payment, then delivers the structured report. |
+| `transfer-sol` | public | Voluntary user-signed transfer (e.g. for refunds). |
+| `register-agent`, `delegate-execution` | owner | First-run bootstrap on the Metaplex Agent Registry. |
+| `get-balance`, `get-transaction`, `sleep` | public | Read-only helpers. |
+
+The trading / token-launch tools that ship with the upstream Metaplex template (`launch-token`, `swap-token`, `buyback-token`, `sell-token`, `transfer-token`, `get-token-balances`, `get-token-price`, `get-token-metadata`) are **not** wired into this agent — a code reviewer has no reason to trade on the user's behalf.
+
+## Configuration
+
+Pricing and budget knobs (see `.env.example` for the full list):
+
+| Variable | Default | What it does |
+|---|---|---|
+| `REVIEW_FEE_SOL` | `0.05` | SOL charged per review. |
+| `REVIEW_MAX_SOURCE_BYTES` | `1000000` | Max total bytes of source the agent will pull from GitHub per review. |
+| `REVIEW_PAYMENT_TTL_SECONDS` | `1800` | Max age of a payment signature accepted by `submit-code-review`. |
+| `AGENT_FEE_SOL` | `0.001` | Small per-tx ops fee prepended to every public-mode tx. Stacks on top of the review fee. |
+
+## Security posture
+
+- **Payment is enforced on-chain, not on the LLM's good behavior.** `submit-code-review` calls `getTransaction` and inspects pre/post balances itself; it refuses to deliver findings if any check fails.
+- **No double-spend.** Redeemed signatures are tracked in an in-memory ledger (`packages/shared/src/review-payments.ts`); a single payment buys exactly one report. (Swap for Redis/DB if you horizontally scale.)
+- **Replay window is bounded** by `REVIEW_PAYMENT_TTL_SECONDS` so a stale unrelated transfer cannot be passed off as a fresh payment.
+- **SSRF is bounded** in `fetch-program-source` by an https-only, GitHub-only host allow-list. Per-file (256KB) and total-budget caps prevent context-window exhaustion.
+- **Autonomous mode disables the paid flow** — there is no connected wallet to charge, so the review tools are not loaded in that mode by design.
+
+## Quick start (paid review flow)
+
+1. `cp .env.example .env` and fill in `AGENT_KEYPAIR`, `WEB_CHANNEL_TOKEN`, an LLM API key, and the wallet you'll bootstrap from (`BOOTSTRAP_WALLET`).
+2. `pnpm install && pnpm dev:all`
+3. Open the UI, connect a wallet, ask the agent to bootstrap (it will run `register-agent` + `delegate-execution`).
+4. Send a message like *"Please review https://github.com/&lt;owner&gt;/&lt;repo&gt;/blob/main/programs/foo/src/lib.rs"*.
+5. The agent quotes the fee, asks for confirmation, charges the wallet, fetches the source, and delivers a structured report.
+
+The remainder of this document is the underlying Metaplex Agent Template documentation (architecture, deployment, modes). It still applies — the code-review agent is a single-purpose specialization of that template.
+
+---
+
+# Metaplex Agent Template (upstream)
 
 A pnpm monorepo template for building AI agents that integrate with the [Metaplex Agent Registry](https://agents.metaplex.com). Uses [Mastra](https://mastra.ai) as the agent framework, [Metaplex Umi](https://github.com/metaplex-foundation/umi) as the Solana toolkit, and the PlexChat WebSocket protocol for real-time frontend communication.
 

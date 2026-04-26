@@ -7,7 +7,7 @@ export function createAutonomousAgent() {
   const config = getConfig();
 
   return new Agent({
-    id: 'metaplex-agent-autonomous',
+    id: 'solana-code-review-agent-autonomous',
     name: config.ASSISTANT_NAME,
     instructions: buildSystemPrompt('autonomous'),
     model: config.LLM_MODEL,
